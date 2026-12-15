@@ -4,6 +4,7 @@ import os
 import sys
 import threading
 import time
+from dataclasses import dataclass
 
 # Windows virtual-key & mouse event constants
 KEYEVENTF_EXTENDEDKEY = 0x0001
@@ -23,6 +24,15 @@ VK_VOLUME_DOWN = 0xAE
 VK_VOLUME_UP = 0xAF
 VK_MEDIA_PLAY_PAUSE = 0xB3
 
+# Virtual screen system metrics
+SM_CXSCREEN = 0
+SM_CYSCREEN = 1
+SM_XVIRTUALSCREEN = 76
+SM_YVIRTUALSCREEN = 77
+SM_CXVIRTUALSCREEN = 78
+SM_CYVIRTUALSCREEN = 79
+MONITORINFOF_PRIMARY = 1
+
 # Auto-Yield thresholds for physical mouse/touchpad detection
 AUTO_YIELD_MOVE_PX = 18.0
 AUTO_YIELD_EXTEND_PX = 5.0
@@ -38,6 +48,23 @@ KERNEL32 = ctypes.windll.kernel32 if hasattr(ctypes, "windll") else None
 
 class POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+@dataclass(frozen=True)
+class MonitorInfo:
+    """Bounding box and metadata for a Windows display monitor."""
+
+    index: int
+    x: int
+    y: int
+    width: int
+    height: int
+    is_primary: bool
+
+    @property
+    def label(self) -> str:
+        tag = " (Primary)" if self.is_primary else ""
+        return f"Monitor {self.index + 1}: {self.width}x{self.height}{tag}"
 
 
 class SingleInstanceLock:
@@ -117,7 +144,110 @@ def init_dpi_awareness() -> None:
 def get_screen_size() -> tuple[int, int]:
     if USER32 is None:
         return 1920, 1080
-    return int(USER32.GetSystemMetrics(0)), int(USER32.GetSystemMetrics(1))
+    return int(USER32.GetSystemMetrics(SM_CXSCREEN)), int(USER32.GetSystemMetrics(SM_CYSCREEN))
+
+
+def get_virtual_screen_bounds() -> tuple[int, int, int, int]:
+    """Return (x, y, width, height) covering all connected monitors."""
+    if USER32 is None:
+        return 0, 0, 1920, 1080
+    vx = int(USER32.GetSystemMetrics(SM_XVIRTUALSCREEN))
+    vy = int(USER32.GetSystemMetrics(SM_YVIRTUALSCREEN))
+    vw = int(USER32.GetSystemMetrics(SM_CXVIRTUALSCREEN))
+    vh = int(USER32.GetSystemMetrics(SM_CYVIRTUALSCREEN))
+    if vw <= 0 or vh <= 0:
+        w, h = get_screen_size()
+        return 0, 0, w, h
+    return vx, vy, vw, vh
+
+
+def get_monitors() -> list[MonitorInfo]:
+    """Enumerate all active Windows monitors safely on 64-bit systems."""
+    if USER32 is None:
+        return [MonitorInfo(0, 0, 0, 1920, 1080, True)]
+
+    from ctypes import wintypes
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("rcMonitor", wintypes.RECT),
+            ("rcWork", wintypes.RECT),
+            ("dwFlags", wintypes.DWORD),
+        ]
+
+    monitor_enum_proc = ctypes.WINFUNCTYPE(
+        wintypes.BOOL,
+        wintypes.HMONITOR,
+        wintypes.HDC,
+        ctypes.POINTER(wintypes.RECT),
+        wintypes.LPARAM,
+    )
+
+    raw_monitors: list[tuple[int, int, int, int, bool]] = []
+
+    def _callback(
+        hmonitor: int,
+        _hdc: int,
+        _lprect: object,
+        _lparam: int,
+    ) -> bool:
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
+        USER32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(MONITORINFO)]
+        USER32.GetMonitorInfoW.restype = wintypes.BOOL
+        if USER32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):
+            r = info.rcMonitor
+            w = int(r.right - r.left)
+            h = int(r.bottom - r.top)
+            is_primary = bool(info.dwFlags & MONITORINFOF_PRIMARY)
+            raw_monitors.append((int(r.left), int(r.top), w, h, is_primary))
+        return True
+
+    USER32.EnumDisplayMonitors.argtypes = [
+        wintypes.HDC,
+        ctypes.POINTER(wintypes.RECT),
+        monitor_enum_proc,
+        wintypes.LPARAM,
+    ]
+    USER32.EnumDisplayMonitors.restype = wintypes.BOOL
+    USER32.EnumDisplayMonitors(None, None, monitor_enum_proc(_callback), 0)
+
+    if not raw_monitors:
+        w, h = get_screen_size()
+        return [MonitorInfo(0, 0, 0, w, h, True)]
+
+    # Place primary monitor first, then sort others left-to-right
+    raw_monitors.sort(key=lambda m: (not m[4], m[0], m[1]))
+    return [
+        MonitorInfo(i, x, y, w, h, primary)
+        for i, (x, y, w, h, primary) in enumerate(raw_monitors)
+    ]
+
+
+def get_target_screen_bounds(monitor_mode: str = "PRIMARY") -> tuple[int, int, int, int]:
+    """Resolve monitor_mode ('PRIMARY', 'ALL', or '0', '1', ...) to (x, y, width, height)."""
+    mode = str(monitor_mode).upper()
+    if mode == "ALL":
+        return get_virtual_screen_bounds()
+
+    monitors = get_monitors()
+    if mode == "PRIMARY":
+        for mon in monitors:
+            if mon.is_primary:
+                return mon.x, mon.y, mon.width, mon.height
+        m = monitors[0]
+        return m.x, m.y, m.width, m.height
+
+    if mode.isdigit():
+        idx = int(mode)
+        if 0 <= idx < len(monitors):
+            m = monitors[idx]
+            return m.x, m.y, m.width, m.height
+
+    # Fallback safely to primary if a secondary monitor was disconnected
+    m = monitors[0]
+    return m.x, m.y, m.width, m.height
 
 
 def get_cursor_pos() -> tuple[int, int]:

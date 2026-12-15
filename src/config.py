@@ -27,6 +27,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "one_euro_beta": 12.0,
     "one_euro_d_cutoff": 1.0,
     "sound_feedback": True,
+    "camera_index": 0,
+    "monitor_mode": "PRIMARY",
 }
 
 

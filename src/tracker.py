@@ -12,7 +12,7 @@ from src.gestures import GestureEngine
 from src.hud import draw_cheat_sheet, draw_hand_keypoints, draw_hud_frame, draw_overlays
 from src.os_actions import (
     AutoYieldController,
-    get_screen_size,
+    get_target_screen_bounds,
     init_dpi_awareness,
     play_feedback_beep,
 )
@@ -21,30 +21,38 @@ WINDOW_TITLE = "AirFlick"
 
 
 class AirFlickTracker:
-    """Main webcam + MediaPipe tracking loop (supports background System Tray mode)."""
+    """Main webcam + MediaPipe tracking loop with multi-monitor & live camera switching."""
 
     def __init__(
         self,
-        camera_index: int = 0,
+        camera_index: int | None = None,
         tray_mode: bool = False,
         start_minimized: bool = False,
         on_state_change: Callable[[], None] | None = None,
         on_quit_request: Callable[[], None] | None = None,
     ) -> None:
         init_dpi_awareness()
-        self.camera_index = camera_index
         self.tray_mode = tray_mode
         self.on_state_change = on_state_change
         self.on_quit_request = on_quit_request
 
-        self.screen_w, self.screen_h = get_screen_size()
         self.cfg: dict[str, Any] = load_config()
+        if camera_index is not None:
+            self.cfg["camera_index"] = int(camera_index)
+        self.camera_index = int(self.cfg.get("camera_index", 0))
         save_config(self.cfg)
+
+        self.screen_x, self.screen_y, self.screen_w, self.screen_h = get_target_screen_bounds(
+            str(self.cfg.get("monitor_mode", "PRIMARY"))
+        )
 
         self.paused = False
         self.running = False
         self.preview_visible = not start_minimized
         self.show_cheat_sheet = False
+
+        self._pending_camera_index: int | None = None
+        self._pending_monitor_mode: str | None = None
 
         self.auto_yield = AutoYieldController()
         self.engine = GestureEngine(self.cfg, self.screen_w, self.screen_h)
@@ -61,7 +69,53 @@ class AirFlickTracker:
         self.cfg["margin_x"] = round(float(self.cfg["margin_x"]), 3)
         self.cfg["margin_y"] = round(float(self.cfg["margin_y"]), 3)
         self.cfg["scroll_speed_mult"] = round(float(self.cfg["scroll_speed_mult"]), 2)
+        self.cfg["one_euro_min_cutoff"] = round(float(self.cfg["one_euro_min_cutoff"]), 2)
+        self.cfg["one_euro_beta"] = round(float(self.cfg["one_euro_beta"]), 2)
+        self.cfg["camera_index"] = int(self.cfg.get("camera_index", 0))
         save_config(self.cfg)
+
+    def probe_available_cameras(self, max_devices: int = 5) -> list[int]:
+        """Return detected camera indices without interrupting the active camera."""
+        found: list[int] = [self.camera_index]
+        for idx in range(max_devices):
+            if idx == self.camera_index:
+                continue
+            cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW)
+            if cap.isOpened():
+                ret, _ = cap.read()
+                if ret:
+                    found.append(idx)
+            cap.release()
+        return sorted(set(found))
+
+    def set_camera_index(self, index: int) -> None:
+        idx = max(0, int(index))
+        if idx == self.camera_index:
+            return
+        self.cfg["camera_index"] = idx
+        self._pending_camera_index = idx
+        self.persist_config()
+        self._beep("toggle")
+        self._notify_state_change()
+
+    def set_monitor_mode(self, mode: str) -> None:
+        normalized = str(mode).upper()
+        self.cfg["monitor_mode"] = normalized
+        self._pending_monitor_mode = normalized
+        self.persist_config()
+        self._beep("toggle")
+        self._notify_state_change()
+
+    def update_numeric_settings(self, **kwargs: float) -> None:
+        reconfig_filter = False
+        for key, value in kwargs.items():
+            if key in self.cfg:
+                self.cfg[key] = float(value)
+                if key in ("one_euro_min_cutoff", "one_euro_beta", "one_euro_d_cutoff"):
+                    reconfig_filter = True
+        if reconfig_filter:
+            self.engine.reconfigure_filters(self.cfg)
+        self.persist_config()
 
     def toggle_pause(self) -> None:
         self.paused = not self.paused
@@ -90,32 +144,77 @@ class AirFlickTracker:
             self._beep("toggle")
             self._notify_state_change()
 
-    def toggle_option(self, key: str) -> None:
+    def set_option(self, key: str, value: bool) -> None:
         if key in self.cfg and isinstance(self.cfg[key], bool):
-            self.cfg[key] = not self.cfg[key]
+            self.cfg[key] = bool(value)
             if key == "auto_yield_enabled":
                 self.auto_yield.sync(clear_timer=True)
             self.persist_config()
             self._beep("toggle")
             self._notify_state_change()
 
+    def toggle_option(self, key: str) -> None:
+        if key in self.cfg and isinstance(self.cfg[key], bool):
+            self.set_option(key, not self.cfg[key])
+
     def reset_config(self) -> None:
+        old_cam = self.camera_index
         self.cfg = DEFAULT_CONFIG.copy()
         self.engine.reconfigure_filters(self.cfg)
+        self._pending_monitor_mode = str(self.cfg["monitor_mode"])
+        if int(self.cfg["camera_index"]) != old_cam:
+            self._pending_camera_index = int(self.cfg["camera_index"])
         save_config(self.cfg)
         self.engine.set_banner("CONFIG RESET TO DEFAULT", time.perf_counter() + 1.2)
         self._beep("reset")
         self._notify_state_change()
 
-    def _open_camera(self) -> cv2.VideoCapture:
-        cap = cv2.VideoCapture(self.camera_index, cv2.CAP_DSHOW)
+    def _open_camera(self, index: int) -> cv2.VideoCapture:
+        cap = cv2.VideoCapture(index, cv2.CAP_DSHOW)
         if not cap.isOpened():
-            cap = cv2.VideoCapture(self.camera_index)
+            cap = cv2.VideoCapture(index)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
         cap.set(cv2.CAP_PROP_FPS, 30)
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         return cap
+
+    def _apply_pending_monitor(self) -> None:
+        if self._pending_monitor_mode is None:
+            return
+        mode = self._pending_monitor_mode
+        self._pending_monitor_mode = None
+        bounds = get_target_screen_bounds(mode)
+        self.screen_x, self.screen_y, self.screen_w, self.screen_h = bounds
+        self.engine.reset(release_drag=True)
+        self.engine = GestureEngine(self.cfg, self.screen_w, self.screen_h)
+        self.engine.set_banner(
+            f"DISPLAY: {mode} ({self.screen_w}x{self.screen_h})",
+            time.perf_counter() + 1.4,
+        )
+
+    def _apply_pending_camera(self, cap: cv2.VideoCapture) -> cv2.VideoCapture:
+        if self._pending_camera_index is None:
+            return cap
+        target_idx = self._pending_camera_index
+        self._pending_camera_index = None
+
+        prev_idx = self.camera_index
+        cap.release()
+        new_cap = self._open_camera(target_idx)
+        if new_cap.isOpened():
+            self.camera_index = target_idx
+            self.cfg["camera_index"] = target_idx
+            self.persist_config()
+            self.engine.set_banner(f"CAMERA {target_idx} ACTIVE", time.perf_counter() + 1.4)
+            return new_cap
+
+        # Fallback safely to previous camera if target failed to open
+        new_cap.release()
+        self.cfg["camera_index"] = prev_idx
+        self.persist_config()
+        self.engine.set_banner(f"CAMERA {target_idx} FAILED", time.perf_counter() + 1.6)
+        return self._open_camera(prev_idx)
 
     def _create_landmarker(self, model_path: str) -> vision.HandLandmarker:
         base_options = mp_python.BaseOptions(model_asset_path=model_path)
@@ -188,7 +287,7 @@ class AirFlickTracker:
     def run(self) -> None:
         model_path = ensure_model()
         landmarker = self._create_landmarker(model_path)
-        cap = self._open_camera()
+        cap = self._open_camera(self.camera_index)
 
         last_ts = 0
         prev_frame_time = time.perf_counter()
@@ -198,12 +297,15 @@ class AirFlickTracker:
 
         print(f"AirFlick started | Config: {get_config_path()}")
         print(
-            "Keys: G Cheat Sheet | (+/-) Frame | ([/]) Scroll Speed | M Hand | W Thumb Wiper | "
-            "Y Auto-Yield | S Invert | L Snap Lock | R Reset | P Pause | H HUD | Esc Hide | Q Quit"
+            f"Display bounds: ({self.screen_x}, {self.screen_y}) "
+            f"{self.screen_w}x{self.screen_h} | Camera: {self.camera_index}"
         )
 
         try:
             while self.running:
+                self._apply_pending_monitor()
+                cap = self._apply_pending_camera(cap)
+
                 ret, frame = cap.read()
                 if not ret:
                     time.sleep(0.01)
@@ -237,7 +339,8 @@ class AirFlickTracker:
                     lm = result.hand_landmarks[0]
                     gesture_res = self.engine.process(lm, result.handedness, now, dt, self.cfg)
                     if gesture_res.cursor_target is not None:
-                        self.auto_yield.move_cursor(*gesture_res.cursor_target)
+                        tx, ty = gesture_res.cursor_target
+                        self.auto_yield.move_cursor(tx + self.screen_x, ty + self.screen_y)
 
                     status = gesture_res.status
                     debug_info = gesture_res.debug_info

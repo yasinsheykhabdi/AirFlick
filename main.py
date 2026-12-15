@@ -19,8 +19,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--camera",
         type=int,
-        default=0,
-        help="Webcam device index (default: 0).",
+        default=None,
+        help="Override saved webcam device index (e.g. 0, 1).",
     )
     return parser.parse_args()
 

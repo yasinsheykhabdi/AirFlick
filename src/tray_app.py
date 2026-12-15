@@ -28,9 +28,10 @@ def _load_or_build_icon(paused: bool = False) -> Image.Image:
     spark = (245, 158, 11, 255) if paused else (245, 186, 66, 255)
 
     draw.rounded_rectangle((4, 4, 60, 60), radius=14, fill=bg_color, outline=accent, width=3)
-    # Minimalist cursor arrow
-    draw.polygon([(20, 16), (20, 46), (29, 38), (37, 48), (43, 44), (35, 34), (45, 32)], fill=accent)
-    # Subtle flick spark dot
+    draw.polygon(
+        [(20, 16), (20, 46), (29, 38), (37, 48), (43, 44), (35, 34), (45, 32)],
+        fill=accent,
+    )
     draw.ellipse((43, 14, 53, 24), fill=spark)
     return img
 
@@ -38,8 +39,11 @@ def _load_or_build_icon(paused: bool = False) -> Image.Image:
 class AirFlickTrayApp:
     """Windows System Tray host for AirFlick."""
 
-    def __init__(self, camera_index: int = 0, start_minimized: bool = False) -> None:
+    def __init__(self, camera_index: int | None = None, start_minimized: bool = False) -> None:
         self.icon: pystray.Icon | None = None
+        self._settings_lock = threading.Lock()
+        self._settings_open = False
+
         self.tracker = AirFlickTracker(
             camera_index=camera_index,
             tray_mode=True,
@@ -57,26 +61,51 @@ class AirFlickTrayApp:
             )
             self.icon.update_menu()
 
+    def _open_settings(self, _icon: pystray.Icon, _item: MenuItem) -> None:
+        with self._settings_lock:
+            if self._settings_open:
+                return
+            self._settings_open = True
+
+        def _run_window() -> None:
+            from src.settings_ui import SettingsWindow
+
+            def _mark_closed() -> None:
+                with self._settings_lock:
+                    self._settings_open = False
+
+            try:
+                app = SettingsWindow(self.tracker, on_close=_mark_closed)
+                app.mainloop()
+            finally:
+                _mark_closed()
+
+        threading.Thread(target=_run_window, daemon=True).start()
+
     def _stop_icon(self) -> None:
         if self.icon is not None:
             self.icon.stop()
 
-    def _on_quit(self, icon: pystray.Icon, item: MenuItem) -> None:
+    def _on_quit(self, icon: pystray.Icon, _item: MenuItem) -> None:
         self.tracker.stop()
         icon.stop()
 
     def _build_menu(self) -> Menu:
         return Menu(
             MenuItem(
-                "Pause Tracking",
-                lambda icon, item: self.tracker.toggle_pause(),
-                checked=lambda item: self.tracker.paused,
+                "Settings...",
+                self._open_settings,
             ),
             MenuItem(
                 "Show Camera Preview",
                 lambda icon, item: self.tracker.toggle_preview(),
                 checked=lambda item: self.tracker.preview_visible,
                 default=True,
+            ),
+            MenuItem(
+                "Pause Tracking",
+                lambda icon, item: self.tracker.toggle_pause(),
+                checked=lambda item: self.tracker.paused,
             ),
             MenuItem(
                 "Gesture Cheat Sheet (G)",
