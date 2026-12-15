@@ -1,5 +1,8 @@
 import ctypes
 import math
+import os
+import sys
+import threading
 import time
 
 # Windows virtual-key & mouse event constants
@@ -25,11 +28,77 @@ AUTO_YIELD_MOVE_PX = 18.0
 AUTO_YIELD_EXTEND_PX = 5.0
 AUTO_YIELD_DURATION = 2.0
 
+ERROR_ALREADY_EXISTS = 183
+MB_OK = 0x00000000
+MB_ICONINFORMATION = 0x00000040
+
 USER32 = ctypes.windll.user32 if hasattr(ctypes, "windll") else None
+KERNEL32 = ctypes.windll.kernel32 if hasattr(ctypes, "windll") else None
 
 
 class POINT(ctypes.Structure):
     _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class SingleInstanceLock:
+    """Prevents multiple AirFlick instances from conflicting over the webcam."""
+
+    def __init__(self, name: str = "AirFlickSingleInstanceMutex") -> None:
+        self.name = f"Local\\{name}"
+        self._handle: int | None = None
+
+    def acquire(self) -> bool:
+        if KERNEL32 is None:
+            return True
+        handle = KERNEL32.CreateMutexW(None, False, self.name)
+        if not handle:
+            return True
+        if KERNEL32.GetLastError() == ERROR_ALREADY_EXISTS:
+            KERNEL32.CloseHandle(handle)
+            return False
+        self._handle = int(handle)
+        return True
+
+    def release(self) -> None:
+        if KERNEL32 is not None and self._handle is not None:
+            KERNEL32.CloseHandle(self._handle)
+            self._handle = None
+
+
+def show_info_dialog(title: str, message: str) -> None:
+    if USER32 is not None:
+        USER32.MessageBoxW(0, message, title, MB_OK | MB_ICONINFORMATION)
+    else:
+        print(f"{title}: {message}")
+
+
+def open_folder_in_explorer(path: str) -> None:
+    if sys.platform == "win32":
+        os.startfile(path)
+
+
+def play_feedback_beep(kind: str = "toggle") -> None:
+    """Play a very subtle, non-blocking audio cue on state changes."""
+    if sys.platform != "win32":
+        return
+
+    tones: dict[str, tuple[int, int]] = {
+        "pause": (440, 70),
+        "resume": (740, 70),
+        "toggle": (620, 45),
+        "reset": (520, 90),
+    }
+    freq, duration = tones.get(kind, (620, 45))
+
+    def _beep() -> None:
+        try:
+            import winsound
+
+            winsound.Beep(freq, duration)
+        except Exception:
+            pass
+
+    threading.Thread(target=_beep, daemon=True).start()
 
 
 def init_dpi_awareness() -> None:

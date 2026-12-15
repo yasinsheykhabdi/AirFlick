@@ -222,3 +222,66 @@ def draw_hud_frame(
         (210, 225, 240),
         1,
     )
+
+CHEAT_SHEET_ROWS: list[tuple[str, str]] = [
+("Open Palm", "Move cursor (1-Euro Filter)"),
+("Bend Index / Mid", "Left Click (hold 0.3s to Drag)"),
+("Bend Mid / Index", "Right Click (auto-flips per hand)"),
+("Bend Ring Finger", "Middle Click"),
+("Index + Middle", "Vertical / Horizontal Scroll"),
+("Thumb + Index", "Mouse Back (XButton1)"),
+("Ring + Pinky", "Mouse Forward (XButton2)"),
+("Thumb Only", "Up/Down: Volume | Tilt: Alt+Tab"),
+("Pinky Only", "Left/Right: Switch Browser Tabs"),
+("Index + Pinky", "Zoom In / Out (Ctrl + Scroll)"),
+("Shaka (Thumb+Pinky)", "Play / Pause Media"),
+("3 Fingers / 4 Fingers", "Win+D (Desktop) / Win+Tab"),
+("Snap (Thumb+Mid)", "Lock PC (Win+L)"),
+("Fist", "Clutch / Pause Cursor"),
+]
+
+
+def draw_cheat_sheet(frame: np.ndarray) -> None:
+    """Render a translucent dark quick-reference gesture guide over the preview."""
+    h, w, _ = frame.shape
+    overlay = frame.copy()
+    pad_x, pad_y = 22, 64
+    cv2.rectangle(overlay, (pad_x, pad_y), (w - pad_x, h - 18), (20, 24, 34), -1)
+    cv2.addWeighted(overlay, 0.86, frame, 0.14, 0.0, frame)
+    cv2.rectangle(frame, (pad_x, pad_y), (w - pad_x, h - 18), (248, 189, 56), 1)
+
+    cv2.putText(
+        frame,
+        "AIRFLICK GESTURE CHEAT SHEET  (Press G to close)",
+        (pad_x + 14, pad_y + 24),
+        cv2.FONT_HERSHEY_SIMPLEX,
+        0.52,
+        (248, 189, 56),
+        1,
+    )
+    cv2.line(frame, (pad_x + 12, pad_y + 34), (w - pad_x - 12, pad_y + 34), (65, 80, 100), 1)
+
+    y = pad_y + 56
+    step = 24
+    for gesture, action in CHEAT_SHEET_ROWS:
+        if y > h - 32:
+            break
+        cv2.putText(
+            frame,
+            gesture,
+            (pad_x + 16, y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.44,
+            (66, 186, 245),
+            1,
+        )
+        cv2.putText(
+            frame,
+            action,
+            (pad_x + 215, y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.44,
+            (230, 238, 246),
+            1,
+        )
+        y += step

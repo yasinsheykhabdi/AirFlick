@@ -1,9 +1,54 @@
-from src.tracker import AirFlickTracker
+import argparse
+import sys
+
+from src.os_actions import SingleInstanceLock, show_info_dialog
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="AirFlick — Touchless Windows Mouse")
+    parser.add_argument(
+        "--no-tray",
+        action="store_true",
+        help="Run directly with the camera preview window without System Tray.",
+    )
+    parser.add_argument(
+        "--minimized",
+        action="store_true",
+        help="Start silently in the System Tray with the camera preview hidden.",
+    )
+    parser.add_argument(
+        "--camera",
+        type=int,
+        default=0,
+        help="Webcam device index (default: 0).",
+    )
+    return parser.parse_args()
 
 
 def main() -> None:
-    tracker = AirFlickTracker()
-    tracker.run()
+    args = parse_args()
+    lock = SingleInstanceLock()
+    if not lock.acquire():
+        show_info_dialog(
+            "AirFlick",
+            "AirFlick is already running in the system tray.",
+        )
+        sys.exit(0)
+
+    try:
+        if args.no_tray:
+            from src.tracker import AirFlickTracker
+
+            AirFlickTracker(camera_index=args.camera, tray_mode=False).run()
+        else:
+            from src.tray_app import AirFlickTrayApp
+
+            AirFlickTrayApp(
+                camera_index=args.camera,
+                start_minimized=args.minimized,
+            ).run()
+    finally:
+        lock.release()
 
 
 if __name__ == "__main__":

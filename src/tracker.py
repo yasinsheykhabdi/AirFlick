@@ -1,4 +1,5 @@
 import time
+from collections.abc import Callable
 from typing import Any
 
 import cv2
@@ -8,32 +9,103 @@ from mediapipe.tasks.python import vision
 
 from src.config import DEFAULT_CONFIG, ensure_model, get_config_path, load_config, save_config
 from src.gestures import GestureEngine
-from src.hud import draw_hand_keypoints, draw_hud_frame, draw_overlays
-from src.os_actions import AutoYieldController, get_screen_size, init_dpi_awareness
+from src.hud import draw_cheat_sheet, draw_hand_keypoints, draw_hud_frame, draw_overlays
+from src.os_actions import (
+    AutoYieldController,
+    get_screen_size,
+    init_dpi_awareness,
+    play_feedback_beep,
+)
 
 WINDOW_TITLE = "AirFlick"
 
 
 class AirFlickTracker:
-    """Main webcam + MediaPipe tracking loop."""
+    """Main webcam + MediaPipe tracking loop (supports background System Tray mode)."""
 
-    def __init__(self, camera_index: int = 0) -> None:
+    def __init__(
+        self,
+        camera_index: int = 0,
+        tray_mode: bool = False,
+        start_minimized: bool = False,
+        on_state_change: Callable[[], None] | None = None,
+        on_quit_request: Callable[[], None] | None = None,
+    ) -> None:
         init_dpi_awareness()
         self.camera_index = camera_index
+        self.tray_mode = tray_mode
+        self.on_state_change = on_state_change
+        self.on_quit_request = on_quit_request
+
         self.screen_w, self.screen_h = get_screen_size()
         self.cfg: dict[str, Any] = load_config()
         save_config(self.cfg)
 
         self.paused = False
         self.running = False
+        self.preview_visible = not start_minimized
+        self.show_cheat_sheet = False
+
         self.auto_yield = AutoYieldController()
         self.engine = GestureEngine(self.cfg, self.screen_w, self.screen_h)
+
+    def _notify_state_change(self) -> None:
+        if self.on_state_change is not None:
+            self.on_state_change()
+
+    def _beep(self, kind: str) -> None:
+        if bool(self.cfg.get("sound_feedback", True)):
+            play_feedback_beep(kind)
 
     def persist_config(self) -> None:
         self.cfg["margin_x"] = round(float(self.cfg["margin_x"]), 3)
         self.cfg["margin_y"] = round(float(self.cfg["margin_y"]), 3)
         self.cfg["scroll_speed_mult"] = round(float(self.cfg["scroll_speed_mult"]), 2)
         save_config(self.cfg)
+
+    def toggle_pause(self) -> None:
+        self.paused = not self.paused
+        self.auto_yield.sync()
+        self._beep("pause" if self.paused else "resume")
+        self._notify_state_change()
+
+    def set_preview_visible(self, visible: bool) -> None:
+        self.preview_visible = visible
+        if not visible:
+            self.show_cheat_sheet = False
+        self._notify_state_change()
+
+    def toggle_preview(self) -> None:
+        self.set_preview_visible(not self.preview_visible)
+
+    def open_cheat_sheet(self) -> None:
+        self.preview_visible = True
+        self.show_cheat_sheet = True
+        self._notify_state_change()
+
+    def set_hand_mode(self, mode: str) -> None:
+        if mode in ("AUTO", "Right", "Left"):
+            self.cfg["hand_mode"] = mode
+            self.persist_config()
+            self._beep("toggle")
+            self._notify_state_change()
+
+    def toggle_option(self, key: str) -> None:
+        if key in self.cfg and isinstance(self.cfg[key], bool):
+            self.cfg[key] = not self.cfg[key]
+            if key == "auto_yield_enabled":
+                self.auto_yield.sync(clear_timer=True)
+            self.persist_config()
+            self._beep("toggle")
+            self._notify_state_change()
+
+    def reset_config(self) -> None:
+        self.cfg = DEFAULT_CONFIG.copy()
+        self.engine.reconfigure_filters(self.cfg)
+        save_config(self.cfg)
+        self.engine.set_banner("CONFIG RESET TO DEFAULT", time.perf_counter() + 1.2)
+        self._beep("reset")
+        self._notify_state_change()
 
     def _open_camera(self) -> cv2.VideoCapture:
         cap = cv2.VideoCapture(self.camera_index, cv2.CAP_DSHOW)
@@ -57,11 +129,23 @@ class AirFlickTracker:
         )
         return vision.HandLandmarker.create_from_options(options)
 
-    def _handle_key(self, key: int, now: float) -> bool:
+    def _handle_key(self, key: int) -> bool:
         """Process OpenCV preview keyboard shortcuts. Return False to quit."""
-        if key in (ord("q"), ord("Q"), 27):
+        if key == 27:  # Esc
+            if self.show_cheat_sheet:
+                self.show_cheat_sheet = False
+                return True
+            if self.tray_mode:
+                self.set_preview_visible(False)
+                return True
             return False
-        if key in (ord("+"), ord("=")):
+        if key in (ord("q"), ord("Q")):
+            if self.on_quit_request is not None:
+                self.on_quit_request()
+            return False
+        if key in (ord("g"), ord("G")):
+            self.show_cheat_sheet = not self.show_cheat_sheet
+        elif key in (ord("+"), ord("=")):
             self.cfg["margin_x"] = min(0.35, float(self.cfg["margin_x"]) + 0.02)
             self.cfg["margin_y"] = min(0.35, float(self.cfg["margin_y"]) + 0.02)
             self.persist_config()
@@ -81,32 +165,21 @@ class AirFlickTracker:
             self.persist_config()
         elif key in (ord("m"), ord("M")):
             order = {"AUTO": "Right", "Right": "Left", "Left": "AUTO"}
-            self.cfg["hand_mode"] = order.get(str(self.cfg["hand_mode"]), "AUTO")
-            self.persist_config()
+            self.set_hand_mode(order.get(str(self.cfg["hand_mode"]), "AUTO"))
         elif key in (ord("w"), ord("W")):
-            self.cfg["thumb_wiper_enabled"] = not bool(self.cfg["thumb_wiper_enabled"])
-            self.persist_config()
+            self.toggle_option("thumb_wiper_enabled")
         elif key in (ord("y"), ord("Y")):
-            self.cfg["auto_yield_enabled"] = not bool(self.cfg["auto_yield_enabled"])
-            self.auto_yield.sync(clear_timer=True)
-            self.persist_config()
+            self.toggle_option("auto_yield_enabled")
         elif key in (ord("l"), ord("L")):
-            self.cfg["lock_enabled"] = not bool(self.cfg["lock_enabled"])
-            self.persist_config()
+            self.toggle_option("lock_enabled")
         elif key in (ord("p"), ord("P")):
-            self.paused = not self.paused
-            self.auto_yield.sync()
+            self.toggle_pause()
         elif key in (ord("s"), ord("S")):
-            self.cfg["invert_scroll"] = not bool(self.cfg["invert_scroll"])
-            self.persist_config()
+            self.toggle_option("invert_scroll")
         elif key in (ord("h"), ord("H")):
-            self.cfg["show_hud"] = not bool(self.cfg["show_hud"])
-            self.persist_config()
+            self.toggle_option("show_hud")
         elif key in (ord("r"), ord("R")):
-            self.cfg = DEFAULT_CONFIG.copy()
-            self.engine.reconfigure_filters(self.cfg)
-            save_config(self.cfg)
-            self.engine.set_banner("CONFIG RESET TO DEFAULT", now + 1.2)
+            self.reset_config()
         return True
 
     def stop(self) -> None:
@@ -120,18 +193,20 @@ class AirFlickTracker:
         last_ts = 0
         prev_frame_time = time.perf_counter()
         fps = 30.0
+        window_open = False
         self.running = True
 
         print(f"AirFlick started | Config: {get_config_path()}")
         print(
-            "Keys: (+/-) Frame | ([/]) Scroll Speed | M Hand | W Thumb Wiper | "
-            "Y Auto-Yield | S Invert | L Snap Lock | R Reset | P Pause | H HUD | Q Quit"
+            "Keys: G Cheat Sheet | (+/-) Frame | ([/]) Scroll Speed | M Hand | W Thumb Wiper | "
+            "Y Auto-Yield | S Invert | L Snap Lock | R Reset | P Pause | H HUD | Esc Hide | Q Quit"
         )
 
         try:
             while self.running:
                 ret, frame = cap.read()
                 if not ret:
+                    time.sleep(0.01)
                     continue
 
                 frame = cv2.flip(frame, 1)
@@ -168,7 +243,7 @@ class AirFlickTracker:
                     debug_info = gesture_res.debug_info
                     banner_active = gesture_res.banner_active
 
-                    if show_hud:
+                    if self.preview_visible and show_hud:
                         draw_overlays(frame, gesture_res.overlays, lm)
                         draw_hand_keypoints(frame, lm, gesture_res.keypoint_colors)
                 else:
@@ -187,22 +262,39 @@ class AirFlickTracker:
                         f"YLD:{'ON' if auto_yield_enabled else 'OFF'}"
                     )
 
-                if show_hud:
-                    draw_hud_frame(
-                        frame,
-                        float(self.cfg["margin_x"]),
-                        float(self.cfg["margin_y"]),
-                        status,
-                        debug_info,
-                        fps,
-                        yielding,
-                        banner_active,
-                    )
+                if self.preview_visible:
+                    if show_hud:
+                        draw_hud_frame(
+                            frame,
+                            float(self.cfg["margin_x"]),
+                            float(self.cfg["margin_y"]),
+                            status,
+                            debug_info,
+                            fps,
+                            yielding,
+                            banner_active,
+                        )
+                    if self.show_cheat_sheet:
+                        draw_cheat_sheet(frame)
 
-                cv2.imshow(WINDOW_TITLE, frame)
-                key = cv2.waitKey(1) & 0xFF
-                if not self._handle_key(key, now):
-                    break
+                    cv2.imshow(WINDOW_TITLE, frame)
+                    window_open = True
+
+                    # Detect window close button (X)
+                    if cv2.getWindowProperty(WINDOW_TITLE, cv2.WND_PROP_VISIBLE) < 1:
+                        if self.tray_mode:
+                            self.set_preview_visible(False)
+                            cv2.destroyAllWindows()
+                            window_open = False
+                            continue
+                        break
+
+                    key = cv2.waitKey(1) & 0xFF
+                    if key != 255 and not self._handle_key(key):
+                        break
+                elif window_open:
+                    cv2.destroyAllWindows()
+                    window_open = False
         finally:
             self.running = False
             self.persist_config()
