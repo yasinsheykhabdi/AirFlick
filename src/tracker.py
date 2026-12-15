@@ -280,7 +280,7 @@ class AirFlickTracker:
                     cv2.imshow(WINDOW_TITLE, frame)
                     window_open = True
 
-                    # Detect window close button (X)
+                    key = cv2.waitKey(1) & 0xFF
                     if cv2.getWindowProperty(WINDOW_TITLE, cv2.WND_PROP_VISIBLE) < 1:
                         if self.tray_mode:
                             self.set_preview_visible(False)
@@ -289,7 +289,6 @@ class AirFlickTracker:
                             continue
                         break
 
-                    key = cv2.waitKey(1) & 0xFF
                     if key != 255 and not self._handle_key(key):
                         break
                 elif window_open:
