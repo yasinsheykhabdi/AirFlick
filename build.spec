@@ -14,6 +14,10 @@ hiddenimports = (
         "pystray._win32",
         "PIL._tkinter_finder",
         "winsound",
+        "matplotlib",
+        "matplotlib.pyplot",
+        "pynput.mouse._win32",
+        "pynput.keyboard._win32",
     ]
 )
 
@@ -28,7 +32,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["pytest", "ruff", "matplotlib"],
+    excludes=["pytest", "ruff"],
     noarchive=False,
 )
 

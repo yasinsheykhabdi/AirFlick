@@ -1,5 +1,31 @@
 <p align="center">
-  <img src="assets/banner.png" alt="AirFlick Banner" width="100%">
+  <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/download/v1.0.0/AirFlick-v1.0.0-Setup.exe">
+    <img src="https://img.shields.io/badge/⬇_Download_for_Windows_(.exe)-v1.0.0-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download AirFlick for Windows" height="48">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/latest">
+    <img src="https://img.shields.io/badge/All_Releases_%26_SHA256-F5BA42?style=for-the-badge&logo=github&logoColor=0D131F" alt="All Releases" height="48">
+  </a>
+</p>
+
+<p align="center">
+  <sub>⚡ <strong>Portable App — No installation or Python required.</strong> Just double-click to run.<br>
+  If Windows SmartScreen appears on first launch, click <strong>More info</strong> → <strong>Run anyway</strong>.</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/download/v1.0.0/AirFlick-v1.0.0-Setup.exe">
+    <img src="https://img.shields.io/badge/⬇_Download_Installer_(Setup.exe)-Recommended-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download AirFlick Installer" height="46">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/download/v1.0.0/AirFlick-v1.0.0-Portable.exe">
+    <img src="https://img.shields.io/badge/⚡_Download_Portable_(.exe)-No_Install-334155?style=for-the-badge&logo=windows&logoColor=white" alt="Download AirFlick Portable" height="46">
+  </a>
+</p>
+
+<p align="center">
+  <sub>Choose <strong>Installer</strong> for Start Menu/Desktop shortcuts & automatic startup, or <strong>Portable</strong> to run directly without installing.<br>
+  If Windows SmartScreen appears on first launch, click <strong>More info</strong> → <strong>Run anyway</strong> • <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/latest">All Releases & SHA-256</a></sub>
 </p>
 
 <p align="center">
@@ -9,7 +35,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/download/v1.0.0/AirFlick-v1.0.0-win64.exe">
+  <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/download/v1.0.0/AirFlick-v1.0.0-Setup.exe">
     <img src="https://img.shields.io/badge/⬇_Download_for_Windows_(.exe)-v1.0.0-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download AirFlick for Windows" height="44">
   </a>
   &nbsp;
@@ -87,8 +113,8 @@
 ## 🚀 Quick Start
 
 ### Option A: Standalone Windows App (Recommended)
-1. Click the **[Download for Windows (.exe)](https://github.com/yasinsheykhabdi/AirFlick/releases/download/v1.0.0/AirFlick-v1.0.0-win64.exe)** button at the top of this page.
-2. Double-click **`AirFlick-v1.0.0-win64.exe`** to launch (no installation or Python required).
+1. Click the **[Download for Windows (.exe)](https://github.com/yasinsheykhabdi/AirFlick/releases/download/v1.0.0/AirFlick-v1.0.0-Setup.exe)** button at the top of this page.
+2. Double-click **`AirFlick-v1.0.0-Setup.exe`** to launch (no installation or Python required).
 3. Right-click the **AirFlick** icon in your Windows System Tray (near the clock) to open **Settings...** or toggle the camera preview.
 
 ### Option B: Run from Source (Developers)
