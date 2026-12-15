@@ -24,11 +24,6 @@
 </p>
 
 <p align="center">
-  <sub>Choose <strong>Installer</strong> for Start Menu/Desktop shortcuts & automatic startup, or <strong>Portable</strong> to run directly without installing.<br>
-  If Windows SmartScreen appears on first launch, click <strong>More info</strong> → <strong>Run anyway</strong> • <a href="https://github.com/yasinsheykhabdi/AirFlick/releases/latest">All Releases & SHA-256</a></sub>
-</p>
-
-<p align="center">
   <a href="https://github.com/yasinsheykhabdi/AirFlick">
     <img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=20&duration=3200&pause=900&color=38BDF8&center=true&vCenter=true&width=680&lines=Touchless+Windows+Mouse+%26+Gesture+Controller;Zero-Jitter+1-Euro+Filter+%E2%80%A2+Natural+Finger-Bend+Clicks;Snap+to+Lock+PC+%E2%80%A2+Multi-Monitor+%E2%80%A2+100%25+Offline" alt="AirFlick Animated Tagline" />
   </a>
