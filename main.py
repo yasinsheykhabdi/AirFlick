@@ -1,7 +1,17 @@
 import argparse
+import ctypes
 import sys
 
 from src.os_actions import SingleInstanceLock, show_info_dialog
+
+
+def _harden_windows_process() -> None:
+    """Remove the current working directory from the Windows DLL search path."""
+    if sys.platform == "win32" and hasattr(ctypes, "windll"):
+        try:
+            ctypes.windll.kernel32.SetDllDirectoryW("")
+        except Exception:
+            pass
 
 
 def parse_args() -> argparse.Namespace:
@@ -26,6 +36,7 @@ def parse_args() -> argparse.Namespace:
 
 
 def main() -> None:
+    _harden_windows_process()
     args = parse_args()
     lock = SingleInstanceLock()
     if not lock.acquire():

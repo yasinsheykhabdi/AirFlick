@@ -225,3 +225,5 @@ __marimo__/
 hand_landmarker.task
 config.json
 .vscode/
+
+assets/*.task

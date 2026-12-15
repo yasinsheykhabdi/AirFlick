@@ -5,6 +5,7 @@ import sys
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 # Windows virtual-key & mouse event constants
 KEYEVENTF_EXTENDEDKEY = 0x0001
@@ -100,8 +101,14 @@ def show_info_dialog(title: str, message: str) -> None:
 
 
 def open_folder_in_explorer(path: str) -> None:
-    if sys.platform == "win32":
-        os.startfile(path)
+    if sys.platform != "win32":
+        return
+    from src.config import get_app_data_dir
+
+    allowed_root = get_app_data_dir().resolve()
+    target = Path(path).resolve()
+    if target.is_dir() and (target == allowed_root or allowed_root in target.parents):
+        os.startfile(str(target))
 
 
 def play_feedback_beep(kind: str = "toggle") -> None:
